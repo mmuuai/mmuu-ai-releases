@@ -1,0 +1,48 @@
+name: External uptime probe
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Live check, or an isolated SMTP acceptance check'
+        type: choice
+        default: live
+        options:
+          - live
+          - test-failure
+          - test-recovery
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: external-uptime-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: >-
+      (github.event_name == 'schedule' && vars.UPTIME_PROBE_STATE_ISSUE != '') ||
+      (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-slim
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/uptime-probe
+      - name: Check website and notify on state changes
+        env:
+          PROBE_MODE: ${{ inputs.mode || 'live' }}
+          STATE_ISSUE: ${{ vars.UPTIME_PROBE_STATE_ISSUE }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SMTP_HOST: ${{ secrets.UPTIME_PROBE_SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.UPTIME_PROBE_SMTP_PORT }}
+          SMTP_USER: ${{ secrets.UPTIME_PROBE_SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.UPTIME_PROBE_SMTP_PASSWORD }}
+          SMTP_SENDER_EMAIL: ${{ secrets.UPTIME_PROBE_SMTP_SENDER_EMAIL }}
+          OPERATIONS_ALERT_EMAIL: ${{ secrets.UPTIME_PROBE_ALERT_EMAIL }}
+        run: python3 scripts/uptime-probe/probe.py
